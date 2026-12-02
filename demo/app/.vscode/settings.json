@@ -1,10 +1,12 @@
 {
+  "fnthom.useFakeAgent": false,
+  "fnthom.modelId": "gpt-4.1-mini",
   "fnthom.checks": [
     {
       "id": "demo-tests",
       "label": "Weather API tests",
-      "executable": "npm",
-      "args": ["test"],
+      "executable": "node",
+      "args": ["node_modules/vitest/vitest.mjs", "run"],
       "cwd": ".",
       "timeoutMs": 60000
     }

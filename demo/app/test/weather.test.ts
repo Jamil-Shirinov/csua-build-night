@@ -1,31 +1,44 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { WeatherResponse } from "../src/schema";
-import { createMockUpstream } from "../src/upstream";
 
 describe("GET /api/weather/:city", () => {
-  it("returns a response that matches the WeatherResponse schema", async () => {
-    const app = createApp({ upstream: createMockUpstream({ latencyMs: 0 }) });
-    const res = await request(app).get("/api/weather/Berkeley");
+  it("returns the provider forecast for the trimmed city", async () => {
+    const forecast = { temperatureC: 18, conditions: "cloudy" };
+    const fetchForecast = vi.fn(async (_city: string) => forecast);
+    const app = createApp({ upstream: { fetchForecast } });
+
+    const res = await request(app).get(`/api/weather/${encodeURIComponent("  Montréal  ")}`);
 
     expect(res.status).toBe(200);
-    expect(WeatherResponse.safeParse(res.body).success).toBe(true);
-    expect(res.body.city).toBe("Berkeley");
+    expect(fetchForecast).toHaveBeenCalledWith("Montréal");
+    expect(WeatherResponse.parse(res.body)).toMatchObject({ city: "Montréal", ...forecast });
   });
 
-  it("rejects invalid city names without calling upstream", async () => {
-    const upstream = createMockUpstream({ latencyMs: 0 });
-    const res = await request(createApp({ upstream })).get("/api/weather/%3Cscript%3E");
+  it.each([
+    ["forbidden characters", "<script>"],
+    ["only spaces", "   "],
+    ["more than 64 characters", "a".repeat(65)],
+  ])("rejects a city containing %s without calling the provider", async (_label, city) => {
+    const fetchForecast = vi.fn();
+    const app = createApp({ upstream: { fetchForecast } });
+
+    const res = await request(app).get(`/api/weather/${encodeURIComponent(city)}`);
 
     expect(res.status).toBe(400);
-    expect(upstream.calls).toBe(0);
+    expect(res.body).toEqual({ error: "Invalid city name" });
+    expect(fetchForecast).not.toHaveBeenCalled();
   });
 
-  it("reports provider failures as 502", async () => {
-    const upstream = { fetchForecast: async () => Promise.reject(new Error("down")) };
-    const res = await request(createApp({ upstream })).get("/api/weather/Oakland");
+  it("returns a public error when the provider fails", async () => {
+    const fetchForecast = vi.fn().mockRejectedValue(new Error("down"));
+    const app = createApp({ upstream: { fetchForecast } });
 
+    const res = await request(app).get("/api/weather/Oakland");
+
+    expect(fetchForecast).toHaveBeenCalledWith("Oakland");
     expect(res.status).toBe(502);
+    expect(res.body).toEqual({ error: "Forecast provider unavailable" });
   });
 });

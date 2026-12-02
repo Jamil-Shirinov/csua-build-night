@@ -10,10 +10,10 @@ type Send = (action: UiActionInput) => void;
 const KIND_LABEL: Record<PlannedFunction["kind"], string> = { function: "function", module: "module", route: "route", test: "tests" };
 
 const BUSY_TEXT: Partial<Record<ApplicationState["phase"], string>> = {
-  planning: "Planning the next function…",
-  reworking: "Reworking the plan around your rejection",
-  implementing: "Everything is planned. Writing the code…",
-  checking: "Code written. Running the checks…",
+  planning: "Planning the next function.",
+  reworking: "Reworking the plan around your rejection.",
+  implementing: "Everything is planned. Writing the code.",
+  checking: "Code written. Running the checks.",
 };
 
 export function PlanningView(props: {
