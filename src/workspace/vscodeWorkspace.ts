@@ -27,6 +27,11 @@ export class VsCodeWorkspace implements WorkspacePort {
    * the extension left in each file's editor. A buffer that still matches is the extension's own change, not the user's.
    */
   private readonly kept = new Map<string, string>();
+  /**
+   * Unsaved new-file editors this extension closed (after a rejection, before writing, or on Reset). VS Code can
+   * still list one as open for a moment after it closes, so the next preview reuses it as the extension's own.
+   */
+  private readonly discarded = new Set<string>();
 
   constructor(private readonly root: vscode.Uri) {}
 
@@ -89,9 +94,19 @@ export class VsCodeWorkspace implements WorkspacePort {
     this.previews.set(proposal.id, entries);
     try {
       for (const file of proposal.preview ?? []) {
-        const { document, created } = await this.editorDocument(file.path);
-        if (document.isDirty && !this.isKept(file.path, document) && !(await this.offerRevert(document, file.path))) {
-          throw new Error(`Save or revert ${file.path} before previewing a proposed function.`);
+        const { document, created: opened } = await this.editorDocument(file.path);
+        let created = opened;
+        if (!created && document.isDirty && !this.isKept(file.path, document)) {
+          if (document.uri.scheme === "untitled") {
+            // An unsaved new file at this path that this run did not make: left over from an earlier plan, kept
+            // by VS Code across a restart. It is not on disk; replacing it loses only that unsaved text.
+            if (!(await this.offerReplaceLeftover(file.path))) {
+              throw new Error(`Close the unsaved ${file.path} tab (Don't Save), then try again.`);
+            }
+            created = true; // rejecting this proposal closes it, like a file the preview opened
+          } else if (!(await this.offerRevert(document, file.path))) {
+            throw new Error(`Save or revert ${file.path} before previewing a proposed function.`);
+          }
         }
         entries.push({ path: file.path, uri: document.uri, original: document.getText(), created });
         await this.replaceText(document, file.content, `Could not preview ${file.path}.`);
@@ -139,8 +154,21 @@ export class VsCodeWorkspace implements WorkspacePort {
     const fileUri = this.uri(path);
     if (await this.fileExists(fileUri)) return { document: await vscode.workspace.openTextDocument(fileUri), created: false };
     const untitled = fileUri.with({ scheme: "untitled" });
-    const open = this.openDocument(untitled);
-    return open ? { document: open, created: false } : { document: await vscode.workspace.openTextDocument(untitled), created: true };
+    const wasOpen = !!this.openDocument(untitled);
+    // One this extension closed counts as new, even if VS Code still lists it.
+    const ours = this.discarded.delete(untitled.toString());
+    // Ask VS Code for the document rather than reusing a listed one, which may be closing.
+    return { document: await vscode.workspace.openTextDocument(untitled), created: !wasOpen || ours };
+  }
+
+  private async offerReplaceLeftover(path: string): Promise<boolean> {
+    const replace = "Replace it";
+    const choice = await vscode.window.showWarningMessage(
+      `${path} is open as an unsaved new file, probably left from an earlier plan; it is not on disk. Replace its text with the agent's proposal?`,
+      { modal: true },
+      replace,
+    );
+    return choice === replace;
   }
 
   private openDocument(uri: vscode.Uri): vscode.TextDocument | undefined {
@@ -167,6 +195,7 @@ export class VsCodeWorkspace implements WorkspacePort {
   }
 
   private async closePreviewDocument(document: vscode.TextDocument): Promise<void> {
+    if (document.uri.scheme === "untitled") this.discarded.add(document.uri.toString());
     await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   }
