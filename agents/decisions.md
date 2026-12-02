@@ -17,9 +17,10 @@
 | Product purpose | User-provided concept | Improve developer comprehension while an agent generates code |
 | Main interaction | User direction (Oct 24) | Plan one function at a time with Accept/Reject; a rejection makes the agent rework the remaining plan; implement everything after planning; then show a function graph from the actual code, where clicking a node shows its purpose and highlights its code. Replaces the earlier concept map with one applied step at a time, which the user found was not the intended concept after testing it |
 | Editor platform | Working recommendation | VS Code extension; no core-editor requirement identified |
-| Coding engine | Working recommendation following user interest | Factory Droid SDK replaces the earlier direct Claude SDK suggestion |
+| Coding engine | User decision (Dec 1); implemented, not yet run live | An OpenAI model, called over HTTPS with strict structured output, replaces Factory Droid SDK because the user has an OpenAI key and Factory access never arrived. The Droid adapter, its tests and the SDK dependency were removed; `fnthom.droidExecutablePath` is gone and `fnthom.modelId` now names an OpenAI model. See [openai.md](integrations/openai.md) |
 | UI stack | Working recommendation | TypeScript, React, Vite, React Flow |
-| Edit ownership | Working recommendation | Droid proposes; extension validates, previews, and applies |
+| Edit ownership | Working recommendation | The model proposes; the extension validates, previews, and applies. The OpenAI adapter gives the model no tools, so it cannot write to the workspace |
+| Proposal previews with the OpenAI adapter | Working recommendation (Dec 1) | Each proposal carries the full content of the files it touches, so accepted code can wait unsaved in the editor as the row below describes. This costs output tokens on every planning turn (unmeasured). New files accepted during planning are not on disk, so the adapter shows the model their accepted previews alongside the source, and at implementation it returns every accepted file so that it is saved even if the model left it as it was |
 | Infrastructure | Working recommendation | Local-first MVP without a separate backend or database service |
 | Decision size | Working recommendation | One decision per function or module, so planning stays fast and each decision is meaningful |
 | Function graph | Working recommendation; implemented | Built from source with the TypeScript compiler API: functions, methods, Express routes and entry modules; direct calls, calls through an interface (dashed, linked to every function returning that interface), and route registrations. New/changed is found by comparing declaration hashes with the pre-implementation graph. Limited to TypeScript and JavaScript |
@@ -31,7 +32,7 @@
 | Demo fixture | User decision (Oct 24) | API caching on a small weather endpoint in `demo/app/`; clearest hit/miss data flow and a simple schema invariant |
 | Fixture stack | User decision (Oct 24) | TypeScript + Express + Vitest, so the team uses one toolchain; a Zod response schema backs the "cached and uncached responses share a schema" invariant |
 | Build tooling | Working recommendation; implemented in MVP step 1 | esbuild bundles the host to `dist/`, Vite bundles the webview to `webview/dist/`, Vitest runs `tests/`; exact versions pinned in `package.json` |
-| Agent during development | Working recommendation; implemented in MVP step 1 | A deterministic fake adapter (`src/agent/fakeAdapter.ts`) serves the caching fixture until the real Droid adapter passes the proposal-only gate; the `fnthom.useFakeAgent` setting defaults to true |
+| Agent during development | Working recommendation; implemented in MVP step 1 | A deterministic fake adapter (`src/agent/fakeAdapter.ts`) serves the caching fixture until the OpenAI adapter passes its first live smoke test; the `fnthom.useFakeAgent` setting defaults to true |
 | Step loop | Superseded (Oct 24) | The propose → preview → apply → check loop per step was replaced by planning first and implementing once; its edit validation, check runner and VS Code edit handling were kept |
 | Reset after a prompt | User direction (Dec 1); implemented | A Reset button puts every file the latest prompt previewed or wrote back to its pre-prompt content and deletes files it created, after a modal confirmation. Originals are recorded the first time the prompt touches each file, so a half-finished or failed implementation can be undone in one step. Only the latest prompt is undoable; starting a new one makes earlier changes permanent |
 | Testing without VS Code | Working recommendation | VS Code cannot be downloaded in the cloud build sandbox, so the full loop is covered by Vitest on a copy of `demo/app` and by a stubbed-API smoke run of the bundled extension; real-editor testing happens on a teammate's machine from the `.vsix` |
@@ -39,8 +40,8 @@
 ## Questions to resolve before or during implementation
 
 1. Resolved: caching in `demo/app/`, TypeScript + Express + Vitest (see the record above).
-2. Who has Factory account access, what models are available, and what are the budget and authentication constraints?
-3. Which compatible SDK/CLI versions will be pinned, and can their tool configuration enforce proposal-only operation?
+2. Which OpenAI model should be the default, and what is the budget? The current default (`gpt-6.2-astra`) came from the models page and is unverified.
+3. Resolved by the engine change: there is no SDK or CLI to pin, and proposal-only operation follows from giving the model no tools.
 4. Validate the specification's proposed full-content edit schema and separate step-dependency/data-flow graphs during implementation.
 5. MVP default: failed checks do not block the graph; applied code is kept and checks can be rerun. Partial writes are reported and never replayed.
 6. MVP default: graph nodes are re-resolved from source on every save, instead of storing line ranges.

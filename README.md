@@ -2,7 +2,7 @@
 
 A CalHacks project that helps developers understand AI-generated code through an interactive architecture map and conceptual implementation steps.
 
-Working stack: VS Code extension, TypeScript, React, React Flow, and Factory Droid SDK.
+Working stack: VS Code extension, TypeScript, React, React Flow, and an OpenAI model as the coding agent.
 
 ## Project structure
 
@@ -11,7 +11,7 @@ Working stack: VS Code extension, TypeScript, React, React Flow, and Factory Dro
 ├── AGENTS.md              # Entry point for coding agents
 ├── agents/                # Product and technical context; Markdown only
 ├── src/                   # VS Code extension host
-│   ├── agent/             # Droid integration and conceptual-step controller
+│   ├── agent/             # Agent adapters (OpenAI, fake) and session controller
 │   ├── workspace/         # Context, diffs, edits, navigation, and checks
 │   └── shared/            # Host/webview message contracts and domain schemas
 ├── webview/
@@ -21,7 +21,7 @@ Working stack: VS Code extension, TypeScript, React, React Flow, and Factory Dro
 └── tests/                 # Focused integration and behavior tests
 ```
 
-How it works: describe a feature, and the agent proposes it one function at a time. Inspect source references, accept or rework each function, or ask a follow-up question without changing the plan. The extension checks that quoted references match the planning context, but treats them as context rather than proof. Accepted functions appear in the graph as planned nodes. Once planning is complete, the extension writes the code, runs the project's tests, and shows how functions connect. Click a function to see its purpose and jump to its highlighted code. The scripted fake agent knows the caching demo in `demo/app`; the Factory Droid adapter is available for configured sessions (see [application-spec.md](agents/implementation/application-spec.md)).
+How it works: describe a feature, and the agent proposes it one function at a time. Inspect source references, accept or rework each function, or ask a follow-up question without changing the plan. The extension checks that quoted references match the planning context, but treats them as context rather than proof. Accepted functions appear in the graph as planned nodes. Once planning is complete, the extension writes the code, runs the project's tests, and shows how functions connect. Click a function to see its purpose and jump to its highlighted code. The scripted fake agent knows the caching demo in `demo/app`; an OpenAI model can be used on any TypeScript or JavaScript project once a key is set (see [the OpenAI integration notes](agents/integrations/openai.md)).
 
 ## Try it in VS Code
 
@@ -50,17 +50,16 @@ npm run build:site   # a local demo website in site/ (open site/index.html, no s
 npm run package      # builds, then writes an installable .vsix
 ```
 
-### Offline validation and Factory setup
+### Using an OpenAI model
 
-The extension remains usable without a Factory API key because it falls back to the deterministic fake agent. That makes it easy to keep improving the extension while the team is waiting on account access.
+The extension works without any key because the scripted fake agent is the default. To use a real model:
 
-For a Windows shell:
+1. Run **Fnthom: Set OpenAI API Key** from the Command Palette. The key goes into VS Code secret storage. Alternatively, set `OPENAI_API_KEY` in the shell that starts VS Code.
+2. Turn off the `fnthom.useFakeAgent` setting.
+3. Optionally set `fnthom.modelId` to a model your account can use.
+4. Reload the window.
 
-```powershell
-$env:FACTORY_API_KEY = "your-key-here"
-```
-
-Or, in VS Code, run **Fnthom: Set Factory API Key** from the Command Palette. The extension reads the key from secret storage first, then from `FACTORY_API_KEY`.
+The model is sent the feature request and the workspace's TypeScript and JavaScript source (up to 512 KiB). It has no tools: it returns a plan and file contents, and the extension validates and writes them. This path has unit tests but has not yet been run against the live API; see [the OpenAI integration notes](agents/integrations/openai.md).
 
 Press F5 in VS Code to open an Extension Development Host on `demo/app`, then run **Fnthom: Open Panel** from the Command Palette. The fake agent is on by default (`fnthom.useFakeAgent`).
 

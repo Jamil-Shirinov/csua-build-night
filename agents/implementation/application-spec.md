@@ -4,7 +4,7 @@
 
 Implement a desktop VS Code extension in which the developer plans a feature with the agent one function at a time, then sees the implemented code as a graph of how the project's functions connect. Each proposed function or module is explained before any code exists, and the developer accepts or rejects it. A rejection makes the agent rework the rest of the plan. Once every function is accepted, the extension writes all the code at once, runs the configured checks, and builds a function graph from the actual source. Clicking a node shows a pop-up with its purpose and opens its code in an editor tab with the lines highlighted.
 
-This contract replaces the earlier "architecture map plus one applied step at a time" design after the user's direction on Oct 24 (see [the decision record](../decisions.md)). Requirements below are design defaults for the MVP, not claims that the Droid integration has been validated. The current implementation uses a deterministic fake agent.
+This contract replaces the earlier "architecture map plus one applied step at a time" design after the user's direction on Oct 24 (see [the decision record](../decisions.md)). Requirements below are design defaults for the MVP, not claims that the OpenAI integration has been validated against the live API. The default agent is a deterministic fake.
 
 The [product concept](../product.md) explains the rationale. This specification governs application behavior where it is more specific than other documents.
 
@@ -13,7 +13,7 @@ The [product concept](../product.md) explains the rationale. This specification 
 ### Required
 
 - One local workspace folder and one active feature session.
-- TypeScript extension host, React webview, React Flow graph, and an agent adapter (Factory Droid as the target; a fake adapter until then).
+- TypeScript extension host, React webview, React Flow graph, and an agent adapter (an OpenAI model, or the scripted fake adapter, which is the default).
 - Planning one function at a time with Accept and Reject, and a reworked plan after each rejection.
 - A follow-up question option on the current proposal; answers explain the proposal without changing the plan.
 - Source references on proposals, with quoted lines checked against the planning context and clickable navigation.
@@ -37,7 +37,7 @@ Commands use the `fnthom` prefix:
 | Command | Behavior |
 | --- | --- |
 | `fnthom.open` | Open or reveal the panel |
-| `fnthom.setApiKey` | Collect the Factory key through a masked input and store it in secret storage |
+| `fnthom.setApiKey` | Collect the OpenAI key through a masked input and store it in secret storage |
 | `fnthom.export` | Export the plan and graph as Markdown through a save dialog |
 | `fnthom.resetSession` | Confirm discarding session metadata; never reset source files |
 
@@ -85,7 +85,7 @@ Use text as well as color for every state, keep controls keyboard accessible, an
 | `src/shared/schema.ts`, `messages.ts`, `exportMarkdown.ts` | Portable domain schemas, protocol, and export |
 | `webview/src/` | Bridge, application shell, planning view, graph, result panel |
 
-Shared modules must stay portable: no imports from VS Code, Droid, Node, or React runtimes.
+Shared modules must stay portable: no imports from VS Code, Node, or React runtimes.
 
 ## 5. Domain contracts
 
@@ -163,7 +163,7 @@ The application-owned interface has `planNext`, `answerQuestion`, `implement`, `
 - `implement({ intent, functions, context })` returns full-content file changes for the accepted functions; rejected entries say which designs to avoid.
 - `describe({ nodes })` returns one-sentence purposes for graph nodes without a plan entry or doc comment.
 
-All three are read-only. Proposal-only operation remains the integration gate for Factory Droid: discover tools, disable mutation, execution and delegation, and verify the repository is unchanged after every turn. Require structured output; invalid output never produces edits.
+All three are read-only. The OpenAI adapter (see [openai.md](../integrations/openai.md)) sends each call as one request with no tools and a strict JSON Schema for the reply, so the model cannot touch the repository; invalid output never produces edits. It assigns proposal ids itself, corrects evidence line ranges for quotes found verbatim, derives `baseHash` from the snapshots it sent, and asks for each proposal's full file contents as its preview.
 
 The fake adapter serves a scripted caching scenario for `demo/app`: five functions with two designs each. Rejecting a function switches to its other design and rewrites the remaining plan to match; all 32 combinations typecheck and pass their tests.
 
@@ -194,7 +194,7 @@ Export Markdown through a save dialog: intent, summary, accepted functions with 
 
 ## 12. Build and configuration
 
-One root `package.json` and lockfile. esbuild bundles the host (minified, including the TypeScript compiler for the graph) to `dist/`; Vite bundles the webview to `webview/dist/` with fixed asset names. The webview CSP allows only bundled scripts with a nonce. Settings cover the optional Droid executable path, optional model id, the fake-agent switch, and checks. Credentials use secret storage.
+One root `package.json` and lockfile. esbuild bundles the host (minified, including the TypeScript compiler for the graph) to `dist/`; Vite bundles the webview to `webview/dist/` with fixed asset names. The webview CSP allows only bundled scripts with a nonce. Settings cover the OpenAI model id, the fake-agent switch, and checks. Credentials use secret storage.
 
 ## 13. Acceptance criteria
 
@@ -218,5 +218,5 @@ One root `package.json` and lockfile. esbuild bundles the host (minified, includ
 ## 14. Implementation sequence
 
 1. Done: tooling, schemas, protocol, fake agent, planning loop, implementation, checks, graph, panel, export, packaging.
-2. Next: the real Factory Droid adapter behind the same interface, and its proposal-only gate.
+2. Done in code: the OpenAI adapter behind the same interface. Next: its first live smoke test.
 3. Then: session persistence and recovery, and graph support beyond TypeScript and JavaScript if the demo needs it.

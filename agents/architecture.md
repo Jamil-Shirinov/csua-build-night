@@ -9,14 +9,14 @@ VS Code extension host: authoritative session state
           └────────────────────────────────────────────────┘
   (plan complete) → generate code → validate → apply → checks → function graph from source
                          ↕
-                 Agent adapter (Factory Droid target; fake agent today)
+                 Agent adapter (OpenAI model, or the fake agent)
 ```
 
 ## Ownership
 
 The extension owns the planning loop, user decisions, file application, the function graph, source navigation, and check results. The agent supplies proposals, reworked plans, generated code, and descriptions of existing functions.
 
-The developer's checkpoints are the function proposals. Each one is explained and previewed in the editor; an accepted function's code stays in its file's editor as an unsaved change, and a rejected one is taken back out. Nothing is saved to disk until every function is accepted. Because the editor then holds the accepted code, "before" for diffs and new/changed marking is the code as it was when the feature started. Code generation is then one run over the accepted plan, validated and applied by the extension. The agent never writes to the workspace itself; remove mutation and command execution from its tools through actual tool controls, not only prompts. See [Droid integration](integrations/factory-droid.md).
+The developer's checkpoints are the function proposals. Each one is explained and previewed in the editor; an accepted function's code stays in its file's editor as an unsaved change, and a rejected one is taken back out. Nothing is saved to disk until every function is accepted. Because the editor then holds the accepted code, "before" for diffs and new/changed marking is the code as it was when the feature started. Code generation is then one run over the accepted plan, validated and applied by the extension. The agent never writes to the workspace itself: the OpenAI adapter gives the model no tools, so it can only return data. See [OpenAI integration](integrations/openai.md).
 
 ## Workflow state
 

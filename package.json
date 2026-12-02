@@ -28,7 +28,7 @@
       },
       {
         "command": "fnthom.setApiKey",
-        "title": "Set Factory API Key",
+        "title": "Set OpenAI API Key",
         "category": "Fnthom"
       },
       {
@@ -45,20 +45,15 @@
     "configuration": {
       "title": "Fnthom",
       "properties": {
-        "fnthom.droidExecutablePath": {
-          "type": "string",
-          "default": "",
-          "description": "Optional path to the droid CLI. Leave empty to discover it on PATH."
-        },
         "fnthom.modelId": {
           "type": "string",
-          "default": "",
-          "description": "Optional Droid model ID. Leave empty to use the account's default model."
+          "default": "gpt-6.2-astra",
+          "description": "OpenAI model used for planning and writing code when the fake agent is off."
         },
         "fnthom.useFakeAgent": {
           "type": "boolean",
           "default": true,
-          "description": "Use the scripted fake agent (it knows the caching demo in demo/app) instead of Factory Droid."
+          "description": "Use the scripted fake agent (it knows the caching demo in demo/app) instead of an OpenAI model. Turn this off and run 'Fnthom: Set OpenAI API Key' to use a real model."
         },
         "fnthom.checks": {
           "type": "array",
@@ -112,7 +107,6 @@
     "preview:fixture": "esbuild scripts/preview-fixture.ts --bundle --platform=node --format=cjs --log-level=warning | node -"
   },
   "dependencies": {
-    "@factory/droid-sdk": "^0.10.0",
     "typescript": "5.8.3",
     "zod": "3.25.76"
   },

@@ -56,6 +56,6 @@ A webview panel opens beside the editor. During planning it shows the current pr
 npx @vscode/vsce package
 ```
 
-The resulting `.vsix` can be installed directly by teammates and judges. Verify that webview assets and runtime dependencies are included and that Droid executable discovery and authentication work on the target machine. Marketplace publication is optional and requires a separate release decision.
+The resulting `.vsix` can be installed directly by teammates and judges. Verify that webview assets and runtime dependencies are included and that the OpenAI key and configured model work on the target machine. Marketplace publication is optional and requires a separate release decision.
 
 Reference: [Publishing and packaging extensions](https://code.visualstudio.com/api/working-with-extensions/publishing-extension).

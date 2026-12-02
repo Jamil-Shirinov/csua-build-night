@@ -26,7 +26,7 @@ The team chose caching in a TypeScript + Express + Vitest app (see [the decision
 1. Done: UI shell, schemas, fake agent, demo app.
 2. Done: planning loop, rework after rejection, implementation, checks.
 3. Done: function graph, pop-ups, highlighted navigation, export, VSIX.
-4. Next: the real Droid adapter behind the same interface, with the proposal-only gate.
+4. Done in code, not yet run live: the OpenAI adapter behind the same interface. Next: its smoke test with a real key.
 5. Then: persistence and a fresh-install rehearsal of the demo.
 
 ## Demo story
@@ -51,6 +51,6 @@ The desired outcome is that the developer shaped the design and can explain the 
 - Graph nodes and links match the actual code and stay correct after edits.
 - Failed checks remain visible.
 - Cancellation and repeated clicks do not decide or write twice.
-- Packaged UI assets, SDK startup, credentials, and executable discovery work on the demo machine.
+- Packaged UI assets and credentials work on the demo machine, and the configured model answers.
 
 Prefer focused tests for the edit controller and state transitions, plus a complete manual demo walkthrough. Do not spend the hackathon building broad infrastructure before the core loop works.

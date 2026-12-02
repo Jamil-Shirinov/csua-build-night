@@ -4,7 +4,7 @@ This repository contains Fnthom, the CalHacks human-centered coding agent projec
 
 ## Project direction
 
-Build a VS Code extension that helps developers understand AI-generated code. The agent plans a feature one function at a time; the developer accepts or rejects each one, and a rejection makes the agent rework the rest of the plan. After planning, the extension implements everything and shows a graph of how the project's functions connect, where clicking a node explains it and highlights its code. The working stack is TypeScript, React, React Flow, and Factory Droid SDK; the MVP currently runs on a scripted fake agent.
+Build a VS Code extension that helps developers understand AI-generated code. The agent plans a feature one function at a time; the developer accepts or rejects each one, and a rejection makes the agent rework the rest of the plan. After planning, the extension implements everything and shows a graph of how the project's functions connect, where clicking a node explains it and highlights its code. The working stack is TypeScript, React, React Flow, and an OpenAI model called over HTTPS; the scripted fake agent remains the default for the demo and tests.
 
 ## Working agreement
 

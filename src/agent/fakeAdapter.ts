@@ -1,4 +1,4 @@
-// Deterministic stand-in for Factory Droid, driven by the scripted caching scenario in fakeScenario.ts.
+// Deterministic stand-in for the model-backed adapter, driven by the scripted caching scenario in fakeScenario.ts.
 // Used for the demo and tests until the real adapter passes the proposal-only gate.
 
 import type { FileChange, FileSnapshot, FollowUpExchange, PlannedFunction, PlanningTurn } from "../shared/schema";

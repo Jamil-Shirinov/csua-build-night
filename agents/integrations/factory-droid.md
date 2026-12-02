@@ -1,4 +1,6 @@
-# Factory Droid SDK integration
+# Factory Droid SDK integration (superseded)
+
+> Superseded on Dec 1: the user chose an OpenAI model as the coding engine, and the Droid adapter and SDK dependency were removed. See [openai.md](openai.md). This document is kept as a record of the earlier plan; nothing below describes the current code.
 
 ## Recommendation
 

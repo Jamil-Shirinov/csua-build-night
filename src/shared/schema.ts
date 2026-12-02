@@ -1,5 +1,5 @@
 // Domain contracts shared by the extension host and the webview (application-spec.md, section 5).
-// Portable on purpose: no imports from vscode, Node, Droid, or React.
+// Portable on purpose: no imports from vscode, Node, a model provider, or React.
 //
 // Conventions:
 // - IDs are opaque strings.

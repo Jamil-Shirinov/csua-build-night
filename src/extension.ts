@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import type { AgentAdapter } from "./agent/adapter";
 import { SessionController } from "./agent/controller";
-import { FactoryDroidAdapter } from "./agent/factoryDroidAdapter";
 import { FakeAgentAdapter } from "./agent/fakeAdapter";
+import { OpenAiAdapter } from "./agent/openAiAdapter";
 import { AgentPanel } from "./panel";
 import { buildFeatureReference } from "./shared/exportMarkdown";
 import { PROTOCOL_VERSION } from "./shared/messages";
@@ -13,7 +13,7 @@ import { ChangePreviewProvider } from "./workspace/preview";
 import { isSourcePath } from "./workspace/port";
 import { VsCodeWorkspace } from "./workspace/vscodeWorkspace";
 
-const SECRET_KEY = "fnthom.factoryApiKey";
+const SECRET_KEY = "fnthom.openaiApiKey";
 
 export async function activate(context: vscode.ExtensionContext) {
   const root = await pickWorkspaceRoot();
@@ -53,14 +53,25 @@ export async function activate(context: vscode.ExtensionContext) {
     ),
     vscode.commands.registerCommand("fnthom.setApiKey", async () => {
       const key = await vscode.window.showInputBox({
-        title: "Factory API key",
+        title: "OpenAI API key",
         prompt: "Stored in VS Code secret storage; never written to files or sent to the panel.",
         password: true,
         ignoreFocusOut: true,
       });
-      if (key) {
+      if (key?.trim()) {
         await context.secrets.store(SECRET_KEY, key.trim());
-        void vscode.window.showInformationMessage("Factory API key saved.");
+        const fake = vscode.workspace.getConfiguration("fnthom").get<boolean>("useFakeAgent", true);
+        void offerReload(
+          fake
+            ? "OpenAI API key saved. Turn off the fnthom.useFakeAgent setting, then reload the window to use it."
+            : "OpenAI API key saved. Reload the window to use it.",
+        );
+      }
+    }),
+    // The agent is built once at activation, so a different agent or model needs a reload.
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("fnthom.useFakeAgent") || event.affectsConfiguration("fnthom.modelId")) {
+        void offerReload("Fnthom's agent settings changed. Reload the window to apply them.");
       }
     }),
     vscode.commands.registerCommand("fnthom.export", exportReference),
@@ -99,22 +110,23 @@ export function deactivate() {}
 
 async function createAgent(context: vscode.ExtensionContext): Promise<AgentAdapter> {
   const config = vscode.workspace.getConfiguration("fnthom");
-  const useFake = config.get<boolean>("useFakeAgent", true);
-  const apiKey = (await context.secrets.get(SECRET_KEY)) ?? process.env.FACTORY_API_KEY?.trim() ?? "";
+  if (config.get<boolean>("useFakeAgent", true)) return new FakeAgentAdapter();
 
-  if (useFake) {
-    return new FakeAgentAdapter();
-  }
-
+  const apiKey = (await context.secrets.get(SECRET_KEY)) ?? process.env.OPENAI_API_KEY?.trim() ?? "";
   if (!apiKey) {
     void vscode.window.showWarningMessage(
-      "Factory API key is not configured; using the fake agent until you set it. Run 'Fnthom: Set Factory API Key' or set FACTORY_API_KEY in your shell.",
+      "No OpenAI API key is configured, so Fnthom is using the fake agent. Run 'Fnthom: Set OpenAI API Key' or set OPENAI_API_KEY in your shell.",
     );
     return new FakeAgentAdapter();
   }
+  return new OpenAiAdapter({ apiKey, model: config.get<string>("modelId", "") });
+}
 
-  const execPath = config.get<string>("droidExecutablePath", "").trim();
-  return new FactoryDroidAdapter({ apiKey, execPath: execPath || undefined });
+async function offerReload(message: string) {
+  const reload = "Reload Window";
+  if ((await vscode.window.showInformationMessage(message, reload)) === reload) {
+    await vscode.commands.executeCommand("workbench.action.reloadWindow");
+  }
 }
 
 /** One workspace root per session; ask when several are open. */
