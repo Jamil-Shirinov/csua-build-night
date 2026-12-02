@@ -130,7 +130,7 @@ function FunctionNodeView({ data }: NodeProps<FunctionFlowNode>) {
           </div>
         )}
         {unwritten ? (
-          <div className="hint">Accepted in the plan. Its code waits unsaved in the editor and is saved once every function is planned.</div>
+          <div className="hint">Accepted in the plan. Its code is not saved yet; click its name in the Decisions tab to see it. It is saved once every function is planned.</div>
         ) : (
           <>
             {node.planned && <div className="hint">The change is in the editor, not saved yet; the line numbers are from the saved code.</div>}

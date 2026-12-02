@@ -192,15 +192,15 @@ export class AgentPanel implements vscode.Disposable {
 
     const path = node?.path ?? proposal!.path;
     const name = node?.name ?? proposal!.name;
-    const previewDocument = proposal
-      ? vscode.workspace.textDocuments.find((candidate) => candidate.isDirty && candidate.getText().includes(name))
-      : undefined;
-    const doc = previewDocument ?? (await vscode.workspace.openTextDocument(workspace.uri(path)));
-    const lineIndex = node
-      ? Math.min(node.startLine - 1, doc.lineCount - 1)
+    // The file with any unsaved plan code in it, or a new file's draft. This click is the only thing that opens it.
+    const doc = await workspace.documentToShow(path);
+    // A planned new function has no lines in the graph yet; find it by name in the draft instead.
+    const located = node && !(node.planned && node.status === "new") ? node : undefined;
+    const lineIndex = located
+      ? Math.min(located.startLine - 1, doc.lineCount - 1)
       : Math.max(0, doc.getText().split(/\r?\n/).findIndex((line) => line.includes(name)));
     // Serialized lines are one-based and inclusive; editor positions are zero-based.
-    const last = node ? Math.min(node.endLine, doc.lineCount) - 1 : lineIndex;
+    const last = located ? Math.min(located.endLine, doc.lineCount) - 1 : lineIndex;
     const first = Math.min(lineIndex, last);
     await this.showLocation(doc, first, last);
   }
