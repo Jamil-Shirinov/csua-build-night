@@ -45,7 +45,7 @@ The desired outcome is that the developer shaped the design and can explain the 
 ## Meaningful validation
 
 - Planning turns and generated code conform to the application schema.
-- Planning leaves the demo repository unchanged.
+- Planning leaves the demo's files on disk unchanged; accepted code waits unsaved in the editor.
 - A rejection changes the upcoming plan, and the implementation follows the accepted designs.
 - Implementation writes exactly the intended files; unsaved or changed files stop it.
 - Graph nodes and links match the actual code and stay correct after edits.

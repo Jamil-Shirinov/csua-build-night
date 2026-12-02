@@ -1,7 +1,7 @@
-import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentCallOptions } from "../src/agent/adapter";
 import { GuardError, SessionController } from "../src/agent/controller";
 import { FakeAgentAdapter } from "../src/agent/fakeAdapter";
@@ -23,8 +23,12 @@ function demoCopy() {
 
 const node = (script: string) => CheckDefinition.parse({ id: "check", label: "check", executable: process.execPath, args: ["-e", script] });
 
-function setup(checks: CheckDefinition[] = [], agent: FakeAgentAdapter = new FakeAgentAdapter({ delayMs: 0 })) {
-  const workspace = new NodeWorkspace(demoCopy(), checks);
+function setup(
+  checks: CheckDefinition[] = [],
+  agent: FakeAgentAdapter = new FakeAgentAdapter({ delayMs: 0 }),
+  options: { editorPreviews?: boolean } = {},
+) {
+  const workspace = new NodeWorkspace(demoCopy(), checks, options);
   const states: ApplicationState[] = [];
   const activity: ActivityEvent[] = [];
   const controller = new SessionController(agent, workspace, { onState: (s) => states.push(s), onActivity: (a) => activity.push(a) }, {
@@ -244,6 +248,51 @@ describe("implementing after the last decision", () => {
     120_000,
   );
 
+  it("keeps accepted code unsaved in the editor until the plan is implemented, then marks it against the original code", async () => {
+    const ctx = setup([], undefined, { editorPreviews: true });
+    await ctx.controller.startFeature("Add caching", ctx.guard());
+    await ctx.controller.acceptFunction(ctx.proposal().id, ctx.guard()); // createTtlCache
+    expect(ctx.workspace.buffers.get("src/cache.ts")).toContain("createTtlCache");
+    expect(existsSync(path.join(ctx.workspace.root, "src/cache.ts"))).toBe(false);
+
+    while (ctx.state().phase === "reviewing" && ctx.proposal().name !== "cache.test.ts") {
+      await ctx.controller.acceptFunction(ctx.proposal().id, ctx.guard());
+    }
+    // Everything but the tests is accepted: the editor has the new createApp, the disk still has the original.
+    expect(ctx.workspace.buffers.get("src/app.ts")).toContain("withCache");
+    expect(ctx.read("src/app.ts")).not.toContain("withCache");
+    expect(existsSync(path.join(ctx.workspace.root, "src/cachedUpstream.ts"))).toBe(false);
+
+    await ctx.controller.acceptFunction(ctx.proposal().id, ctx.guard());
+    const s = ctx.state();
+    expect(s.phase).toBe("done");
+    expect(ctx.read("src/app.ts")).toContain("withCache");
+    expect(ctx.workspace.buffers.size).toBe(0);
+    expect(s.applied.map((f) => `${f.path}:${f.baseHash ? "updated" : "created"}`)).toEqual([
+      "src/cache.ts:created",
+      "src/cachedUpstream.ts:created",
+      "src/app.ts:updated",
+      "test/cache.test.ts:created",
+    ]);
+    const status = (id: string) => s.graph!.nodes.find((n) => n.id === id)?.status;
+    expect(status("src/cache.ts#createTtlCache")).toBe("new");
+    expect(status("src/cachedUpstream.ts#withCache")).toBe("new");
+    expect(status("src/app.ts#createApp")).toBe("changed");
+    expect(ctx.controller.baselineFor("src/app.ts")?.content).not.toContain("withCache");
+  });
+
+  it("takes a rejected proposal's code back out of the editor", async () => {
+    const ctx = setup([], undefined, { editorPreviews: true });
+    await ctx.controller.startFeature("Add caching", ctx.guard());
+    while (ctx.proposal().name !== "createApp") await ctx.controller.acceptFunction(ctx.proposal().id, ctx.guard());
+    expect(ctx.workspace.buffers.get("src/app.ts")).toContain("cache?: ForecastCache<Forecast>");
+
+    await ctx.controller.rejectFunction(ctx.proposal().id, "take a TTL number", ctx.guard());
+    expect(ctx.workspace.buffers.get("src/app.ts")).toContain("cacheTtlMs");
+    expect(ctx.workspace.buffers.get("src/app.ts")).not.toContain("cache?: ForecastCache<Forecast>");
+    expect(ctx.read("src/app.ts")).not.toMatch(/cache/i);
+  });
+
   it("implements the reworked designs after rejections", async () => {
     const ctx = setup();
     await ctx.controller.startFeature("Add caching", ctx.guard());
@@ -331,5 +380,78 @@ describe("the function graph", () => {
     await ctx.controller.noteSourceChanged();
     const after = ctx.state().graph!.nodes.find((n) => n.name === "createMockUpstream")!;
     expect(after.startLine).toBe(before.startLine + 1);
+  });
+});
+
+describe("resetting the files a prompt changed", () => {
+  const exists = (ctx: Ctx, p: string) => existsSync(path.join(ctx.workspace.root, p));
+
+  it("puts every written file back, deletes created files, and clears the session", async () => {
+    const ctx = setup([], undefined, { editorPreviews: true });
+    const app = ctx.read("src/app.ts");
+    await ctx.controller.startFeature("Add caching", ctx.guard());
+    await decideAll(ctx);
+    expect(ctx.state().phase).toBe("done");
+    expect(ctx.state().resettable).toContain("src/app.ts");
+    expect(ctx.read("src/app.ts")).not.toBe(app);
+    expect(exists(ctx, "src/cache.ts")).toBe(true);
+    expect(await ctx.controller.filesChangedByPrompt()).toEqual(expect.arrayContaining(["src/app.ts", "src/cache.ts"]));
+
+    await ctx.controller.resetFiles(ctx.guard());
+    expect(ctx.read("src/app.ts")).toBe(app);
+    expect(exists(ctx, "src/cache.ts")).toBe(false);
+    expect(exists(ctx, "src/cachedUpstream.ts")).toBe(false);
+    expect(ctx.state()).toMatchObject({ phase: "idle", plan: null, resettable: [], operationId: null });
+  });
+
+  it("puts back accepted code that is still unsaved in the editor while planning", async () => {
+    const ctx = setup([], undefined, { editorPreviews: true });
+    await ctx.controller.startFeature("Add caching", ctx.guard());
+    await ctx.controller.acceptFunction(ctx.proposal().id, ctx.guard());
+    expect(ctx.state().resettable.length).toBeGreaterThan(0);
+    expect(ctx.workspace.buffers.size).toBeGreaterThan(0);
+
+    await ctx.controller.resetFiles(ctx.guard());
+    expect(ctx.workspace.buffers.size).toBe(0);
+    expect(ctx.state()).toMatchObject({ phase: "idle", resettable: [] });
+  });
+
+  it("stays available after Cancel and forgets the previous prompt's files when a new one starts", async () => {
+    const ctx = setup();
+    await ctx.controller.startFeature("Add caching", ctx.guard());
+    await decideAll(ctx);
+    const written = ctx.state().resettable;
+    ctx.controller.reset();
+    expect(ctx.state().resettable).toEqual(written);
+
+    await ctx.controller.startFeature("Add caching", ctx.guard());
+    expect(ctx.state().resettable).not.toContain("src/app.ts");
+  });
+
+  it("reports files it could not put back and keeps offering Reset for them", async () => {
+    const ctx = setup();
+    const app = ctx.read("src/app.ts");
+    await ctx.controller.startFeature("Add caching", ctx.guard());
+    await decideAll(ctx);
+    ctx.workspace.failRestores.add("src/app.ts");
+
+    await ctx.controller.resetFiles(ctx.guard());
+    expect(ctx.state().phase).toBe("needsAttention");
+    expect(ctx.state().error).toMatchObject({ stage: "apply" });
+    expect(ctx.state().resettable).toEqual(["src/app.ts"]);
+    expect(exists(ctx, "src/cache.ts")).toBe(false);
+
+    ctx.workspace.failRestores.clear();
+    await ctx.controller.resetFiles(ctx.guard());
+    expect(ctx.read("src/app.ts")).toBe(app);
+    expect(ctx.state()).toMatchObject({ phase: "idle", resettable: [] });
+  });
+
+  it("refuses to reset while the agent is working", async () => {
+    const ctx = setup([], new FakeAgentAdapter({ delayMs: 50 }));
+    const start = ctx.controller.startFeature("Add caching", ctx.guard());
+    await vi.waitFor(() => expect(ctx.state().operationId).not.toBeNull());
+    await expect(ctx.controller.resetFiles({ sessionId: "s1" })).rejects.toThrow(GuardError);
+    await start;
   });
 });

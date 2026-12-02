@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const id = z.string().min(1);
 
@@ -181,7 +181,7 @@ export const GraphNode = z.object({
   status: z.enum(["new", "changed", "unchanged"]),
   /** Interfaces and type aliases the function returns, so `Type.method` names can point at the function that makes them. */
   returns: z.array(z.string()).optional(),
-  /** Accepted in the plan but not written yet: a new function has no code to open, a change is not applied. */
+  /** Accepted in the plan but not saved yet: its code waits unsaved in the editor until the plan is implemented. */
   planned: z.boolean().optional(),
 });
 export type GraphNode = z.infer<typeof GraphNode>;
@@ -244,6 +244,8 @@ export const ApplicationState = z.object({
   graph: CodeGraph.nullable(),
   operationId: id.nullable(),
   error: RecoverableError.nullable(),
+  /** Files the latest prompt has written or previewed; Reset puts them back the way they were before it. */
+  resettable: z.array(WorkspacePath),
 });
 export type ApplicationState = z.infer<typeof ApplicationState>;
 
@@ -262,6 +264,7 @@ export function emptyState(sessionId: string, workspaceId: string): ApplicationS
     graph: null,
     operationId: null,
     error: null,
+    resettable: [],
   };
 }
 

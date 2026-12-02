@@ -64,7 +64,8 @@ export function createMockHost(deliver: (message: HostMessage) => void) {
     set({ phase: "implementing" });
     options(operationId).onActivity({ kind: "status", message: "Writing src/cache.ts, src/cachedUpstream.ts, src/app.ts, test/cache.test.ts" });
     await wait();
-    set({ phase: "checking", applied: graphs.applied as AppliedFile[] });
+    const applied = graphs.applied as AppliedFile[];
+    set({ phase: "checking", applied, resettable: applied.map((file) => file.path).sort() });
     options(operationId).onActivity({ kind: "status", message: "Running Weather API tests" });
     await wait();
     const now = new Date().toISOString();
@@ -170,6 +171,12 @@ export function createMockHost(deliver: (message: HostMessage) => void) {
       case "rerunChecks":
         return done();
       case "resetSession":
+        // Like the host: forgetting the session keeps Reset available for the files it changed.
+        state = { ...emptyState(state.sessionId, state.workspaceId), stateRevision: state.stateRevision + 1, resettable: state.resettable };
+        snapshot();
+        return done();
+      case "resetFiles":
+        // Preview: no files to put back, so this only clears the session.
         state = { ...emptyState(state.sessionId, state.workspaceId), stateRevision: state.stateRevision + 1 };
         snapshot();
         return done();

@@ -36,6 +36,7 @@ export const UiAction = z.discriminatedUnion("type", [
   action("cancel", { sessionId: z.string().min(1) }),
   action("export", {}),
   action("resetSession", { sessionId: z.string().min(1) }),
+  action("resetFiles", { ...sessionGuard }),
 ]);
 export type UiAction = z.infer<typeof UiAction>;
 export type UiActionType = UiAction["type"];

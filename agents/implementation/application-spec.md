@@ -41,13 +41,15 @@ Commands use the `fnthom` prefix:
 | `fnthom.export` | Export the plan and graph as Markdown through a save dialog |
 | `fnthom.resetSession` | Confirm discarding session metadata; never reset source files |
 
+The panel's **Reset** button is the one action that undoes source changes. It appears once the latest prompt has previewed or written a file. After a modal confirmation listing the files, it puts back each file the prompt touched, as it was before the prompt's first preview or write of that file. That covers accepted code still unsaved in the editor and files already written. Files the prompt created are deleted, unsaved new-file editors are closed, and the session is cleared. Cancel keeps Reset available. Starting a new prompt makes the previous prompt's changes permanent. Files that cannot be put back are reported in needsAttention and stay resettable.
+
 If no folder is open, show an actionable empty state. If several roots are open, require selection of one root. Require a trusted workspace before the agent reads the repository, before writing code, and before running checks.
 
 ### Primary flow
 
 1. Enter a feature request and choose **Plan it**. The agent reads bounded repository context.
 2. The agent proposes one function or module: name, kind, file, whether it is new or changes existing code, signature, purpose, how it works, what it calls and what calls it. It may attach source references with exact excerpts and a rationale. The extension checks each excerpt against the source context; the UI labels references as context, not proof, and lets the developer open the cited lines.
-3. **Accept** records the decision and asks for the next proposal.
+3. **Accept** records the decision, leaves the function's code in its file's editor as an unsaved change (never saved, committed or pushed at this point), and asks for the next proposal.
 4. **Reject** takes an optional reason. The agent proposes a replacement and reworks the upcoming functions around the rejection, and says what it changed. The rejected design stays visible in the history.
    The developer may instead choose **Ask a question** on the current proposal. The agent answers using the proposal and repository context; the answer is shown with the proposal, and the plan remains unchanged.
 5. When the agent reports the plan complete, the extension implements every accepted function, applies the files, saves them, and runs the configured checks.
@@ -126,7 +128,7 @@ Status compares each node's `bodyHash` with the graph built just before implemen
 
 `CheckDefinition` has `id`, `label`, executable, argument array, workspace-relative working directory, and timeout. It comes from settings, never from model text. `CheckResult` records timestamps, exit code, bounded output with color codes stripped, and status `passed | failed | cancelled | timed-out | error`.
 
-`ApplicationState` has schema version, session id, state revision, workspace identity, phase, plan, applied files, check results, graph, operation id, and a recoverable error. Credentials and SDK objects never enter it.
+`ApplicationState` has schema version, session id, state revision, workspace identity, phase, plan, applied files, check results, graph, operation id, a recoverable error, and the paths Reset can put back (`resettable`). Credentials and SDK objects never enter it.
 
 ## 6. State machine and concurrency
 
@@ -148,7 +150,7 @@ One agent turn or mutation runs at a time. Every session-changing action carries
 
 Messages are discriminated unions with `protocolVersion`, `requestId`, `type` and a typed payload.
 
-UI actions: `ready`, `startFeature`, `acceptFunction`, `rejectFunction` (optional reason), `askQuestion` (current proposal id and question), `openEvidence` (workspace-relative path and line range), `retry`, `showGraph`, `openNode`, `previewChange`, `rerunChecks`, `cancel`, `export`, `resetSession`.
+UI actions: `ready`, `startFeature`, `acceptFunction`, `rejectFunction` (optional reason), `askQuestion` (current proposal id and question), `openEvidence` (workspace-relative path and line range), `retry`, `showGraph`, `openNode`, `previewChange`, `rerunChecks`, `cancel`, `export`, `resetSession`, `resetFiles`.
 
 Host messages: `stateSnapshot` (authoritative), `activity`, `requestError`, `requestComplete`. Node selection, the test-file toggle and graph positions are UI-local. Render model text as text.
 
@@ -172,7 +174,7 @@ Context is the workspace's source files (TypeScript and JavaScript, excluding de
 Apply procedure:
 
 1. Validate the change set's shape.
-2. Stop if any target file has unsaved changes.
+2. Stop if any target file has unsaved changes the user made (accepted code the extension left in the editor does not count).
 3. Re-read every target and validate: update baselines must match, created files must still not exist.
 4. Keep the baselines in memory for diffs, then submit one `WorkspaceEdit`.
 5. Inspect each document's actual content, save only touched documents, and record per-file outcomes.
@@ -198,8 +200,8 @@ One root `package.json` and lockfile. esbuild bundles the host (minified, includ
 
 | Scenario | Required result |
 | --- | --- |
-| Request the demo feature | First function proposal appears with explanation and upcoming functions; repository unchanged |
-| Accept | Next proposal appears; the accepted function moves to the history |
+| Request the demo feature | First function proposal appears with explanation and upcoming functions; files on disk unchanged |
+| Accept | Next proposal appears; the accepted function moves to the history; its code is in the editor, unsaved, and files on disk are unchanged |
 | Reject with a reason | A replacement appears with a rework note; upcoming functions change to match; the rejected design stays visible |
 | Ask a follow-up about the current proposal | An answer appears without changing the proposal or the rest of the plan |
 | Proposal includes source references | Exact excerpts are checked against planning context; matched references navigate to the cited lines and are explicitly not presented as proof |

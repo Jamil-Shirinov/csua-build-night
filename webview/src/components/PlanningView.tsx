@@ -153,7 +153,7 @@ function ProposalCard(props: {
     }
     if (node) {
       return (
-        <button key={name} type="button" className="code-link" title="Accepted, not written yet. Show it in the graph." onClick={() => onShowInGraph(node.id)}>
+        <button key={name} type="button" className="code-link" title="Accepted, not saved yet. Show it in the graph." onClick={() => onShowInGraph(node.id)}>
           {name}
         </button>
       );

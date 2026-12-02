@@ -107,6 +107,15 @@ export function App({ bridge }: { bridge: Bridge }) {
                 Cancel
               </button>
             )}
+            {state.resettable.length > 0 && !busy && (
+              <button
+                type="button"
+                title="Put every file this prompt changed back the way it was before the prompt"
+                onClick={() => send({ type: "resetFiles", payload: guard })}
+              >
+                Reset
+              </button>
+            )}
           </div>
         </form>
         {error && (

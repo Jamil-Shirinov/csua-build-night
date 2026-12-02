@@ -142,6 +142,22 @@ export class AgentPanel implements vscode.Disposable {
           c.assertGuard(action.payload);
           c.reset();
           return reply("requestComplete");
+        case "resetFiles": {
+          c.assertGuard(action.payload);
+          const changed = await c.filesChangedByPrompt();
+          if (changed.length) {
+            const confirm = "Reset files";
+            const choice = await vscode.window.showWarningMessage(
+              `Put ${changed.length === 1 ? "1 file" : `${changed.length} files`} back the way ${changed.length === 1 ? "it was" : "they were"} before this prompt?`,
+              { modal: true, detail: `${changed.join("\n")}\n\nFiles the prompt created are deleted. Unsaved edits in these files are lost.` },
+              confirm,
+            );
+            if (choice !== confirm) return reply("requestComplete");
+          }
+          // The user just confirmed against the current files, so only the session must still match.
+          await c.resetFiles({ sessionId: action.payload.sessionId });
+          return reply("requestComplete");
+        }
       }
     } catch (err) {
       reply("requestError", err instanceof GuardError || err instanceof Error ? err.message : String(err));

@@ -4,6 +4,8 @@
 //                     reviewing --reject--> reworking -> reviewing
 //      -> implementing -> checking -> done
 // While planning, the graph is the current code plus the accepted functions, rebuilt every planning turn.
+// Accepted code waits unsaved in the editor; nothing is saved until the whole plan is implemented. Because of
+// that, "before" (for diffs and new/changed marking) is the code as it was when the feature started.
 // Failures go to needsAttention with a retry. One agent turn or mutation runs at a time, every action carries
 // the state revision the UI saw, and results from superseded or cancelled operations are dropped.
 
@@ -23,6 +25,7 @@ import {
 } from "../shared/schema";
 import { annotateGraph, buildCodeGraph } from "../workspace/codeGraph";
 import { validateChanges } from "../workspace/edits";
+import { contentHash } from "../workspace/hash";
 import { projectPlan } from "../workspace/plannedGraph";
 import { MAX_SOURCE_BYTES, type WorkspacePort } from "../workspace/port";
 import { AgentCancelledError, type AgentAdapter, type AgentCallOptions, type Decision } from "./adapter";
@@ -57,12 +60,19 @@ export class SessionController {
   private lastDecision: Decision | null = null;
   /** What "Try again" does in needsAttention. */
   private retryAction: (() => Promise<void>) | null = null;
-  /** File contents just before implementation, for "view changes" diffs. */
+  /** Source files when the feature started, before any proposal reached the editor. */
+  private startFiles = new Map<string, FileSnapshot>();
+  /** "Before" contents of the files the feature wrote, for "view changes" diffs. */
   private baselines = new Map<string, FileSnapshot>();
-  /** The graph just before implementation, so the result can mark new and changed functions. */
+  /** The graph when the feature started, so the result can mark new and changed functions. */
   private baselineGraph: Graph | null = null;
   /** Agent descriptions of functions, kept so graph rebuilds after edits do not ask again. */
   private descriptions: Record<string, string> = {};
+  /**
+   * Each file as it was before the latest prompt first previewed or wrote it, for Reset. Kept across
+   * "Cancel" (which never touches files) and cleared when the next prompt starts or Reset succeeds.
+   */
+  private originals = new Map<string, FileSnapshot>();
   private writing = false;
 
   constructor(
@@ -100,14 +110,18 @@ export class SessionController {
     this.intent = intent;
     this.lastDecision = null;
     this.baselines.clear();
-    this.baselineGraph = null;
-    this.update({ plan: null, followUps: [], pendingQuestionId: null, applied: [], checks: [], graph: null });
+    const start = await this.sourceSnapshots();
+    this.startFiles = new Map(start.map((s) => [s.path, s]));
+    this.baselineGraph = buildCodeGraph(start, { includeTests: true });
+    // Changes from the previous prompt are kept; Reset only ever undoes the latest one.
+    this.originals.clear();
+    this.update({ plan: null, followUps: [], pendingQuestionId: null, applied: [], checks: [], graph: null, resettable: [] });
     await this.planTurn("planning");
   }
 
   async acceptFunction(functionId: string, guard: Guard): Promise<void> {
     this.decide(functionId, guard, { functionId, decision: "accepted" });
-    await this.planTurn("planning", this.workspace.saveFunctionPreview(functionId));
+    await this.planTurn("planning", this.workspace.acceptFunctionPreview(functionId));
   }
 
   async rejectFunction(functionId: string, reason: string | undefined, guard: Guard): Promise<void> {
@@ -196,6 +210,10 @@ export class SessionController {
         }
         return this.implement(operationId);
       }
+      // The preview puts code into these files' editors (kept there once accepted), so remember them for Reset first.
+      const previewed = await this.workspace.snapshot((turn.next.preview ?? []).map((file) => file.path));
+      if (this.superseded(operationId)) return;
+      this.rememberOriginals(previewed);
       await this.workspace.previewFunction({ ...turn.next, status: "proposed" });
       this.update({ plan, phase: "reviewing", operationId: null });
     } catch (err) {
@@ -223,7 +241,7 @@ export class SessionController {
       this.emitActivity(operationId, "status", "Reading the current code");
       const sources = await this.sourceSnapshots();
       const context = contextOf(sources);
-      this.baselineGraph = buildCodeGraph(sources, { includeTests: true });
+      this.baselineGraph ??= buildCodeGraph(sources, { includeTests: true });
       const raw = await this.agent.implement({ intent: plan.intent, functions: plan.functions, context }, this.callOptions(operationId));
       if (this.superseded(operationId)) return;
 
@@ -265,7 +283,10 @@ export class SessionController {
         );
       }
 
-      this.baselines = new Map(current.map((s) => [s.path, s]));
+      // Compare with the code from before the feature, not with the accepted code waiting in the editor.
+      const missing = (path: string): FileSnapshot => ({ path, exists: false, content: "", contentHash: contentHash("") });
+      this.baselines = new Map(current.map((s) => [s.path, this.startFiles.get(s.path) ?? (s.exists ? s : missing(s.path))]));
+      this.rememberOriginals(current);
       this.emitActivity(operationId, "status", `Writing ${paths.join(", ")}`);
       this.writing = true;
       let outcomes;
@@ -289,7 +310,7 @@ export class SessionController {
           {
             stage: failed.some((o) => !o.applied) ? "apply" : "save",
             message: `Written: ${written.map((o) => o.path).join(", ") || "nothing"}. Failed: ${failed.map((o) => `${o.path} (${o.error ?? "not saved"})`).join(", ")}.`,
-            nextAction: "Inspect those files. Undo the changes in the editor, then start over.",
+            nextAction: "Inspect those files, or press Reset to put every file back the way it was before this prompt.",
           },
           null,
         );
@@ -441,18 +462,65 @@ export class SessionController {
     this.agent.cancel();
   }
 
-  /** Discards session metadata only; source files are never touched. */
+  /** Discards session metadata only; source files are never touched, so Reset stays available afterwards. */
   reset() {
     this.abort?.abort();
     this.agent.cancel();
     void this.discardPendingPreview();
+    this.startFiles.clear();
     this.baselines.clear();
     this.baselineGraph = null;
     this.retryAction = null;
     this.lastDecision = null;
     const fresh = emptyState(this.state.sessionId, this.state.workspaceId);
-    this.state = { ...fresh, stateRevision: this.state.stateRevision + 1 };
+    this.state = { ...fresh, stateRevision: this.state.stateRevision + 1, resettable: this.resettablePaths() };
     this.events.onState(this.state);
+  }
+
+  /** Files the latest prompt left different from before it, saved or still unsaved in the editor. */
+  async filesChangedByPrompt(): Promise<string[]> {
+    return (await this.changedOriginals()).map((original) => original.path);
+  }
+
+  /**
+   * Puts every file the latest prompt previewed or wrote back the way it was before the prompt (deleting files it
+   * created and closing unsaved new ones), then clears the session. Files that cannot be put back stay resettable.
+   */
+  async resetFiles(guard: { sessionId: string; expectedRevision?: number }): Promise<void> {
+    this.assertGuard(guard);
+    this.requireIdle("reset files");
+    const operationId = this.begin({});
+    try {
+      this.emitActivity(operationId, "status", "Putting files back the way they were before the prompt");
+      await this.discardPendingPreview();
+      // Every remembered file, not only the ones that look changed: an unsaved new file is invisible to snapshots.
+      this.writing = true;
+      let outcomes;
+      try {
+        outcomes = await this.workspace.restore([...this.originals.values()]);
+      } finally {
+        this.writing = false;
+      }
+      const failed = outcomes.filter((outcome) => !outcome.restored);
+      const keep = new Set(failed.map((outcome) => outcome.path));
+      for (const path of [...this.originals.keys()]) if (!keep.has(path)) this.originals.delete(path);
+      if (failed.length) {
+        this.update({ resettable: this.resettablePaths() });
+        return this.attention(
+          operationId,
+          {
+            stage: "apply",
+            message: `Could not put back ${failed.map((o) => `${o.path} (${o.error ?? "unknown error"})`).join(", ")}.`,
+            nextAction: "Close or save those files in the editor, then press Reset again.",
+          },
+          null,
+        );
+      }
+      this.reset();
+    } catch (err) {
+      if (this.superseded(operationId)) return;
+      this.attention(operationId, { stage: "apply", message: errorText(err), nextAction: "Press Reset to try again." }, null);
+    }
   }
 
   // ---------------------------------------------------------------- helpers
@@ -466,6 +534,27 @@ export class SessionController {
     } catch {
       // The preview is gone already or the user changed the file; either way there is nothing left to undo.
     }
+  }
+
+  /** Records each file's content the first time this prompt is about to change it; later snapshots never replace it. */
+  private rememberOriginals(snapshots: FileSnapshot[]) {
+    let added = false;
+    for (const snapshot of snapshots) {
+      if (this.originals.has(snapshot.path)) continue;
+      this.originals.set(snapshot.path, snapshot);
+      added = true;
+    }
+    if (added) this.update({ resettable: this.resettablePaths() });
+  }
+
+  private resettablePaths(): string[] {
+    return [...this.originals.keys()].sort();
+  }
+
+  private async changedOriginals(): Promise<FileSnapshot[]> {
+    const originals = [...this.originals.values()];
+    const now = await this.workspace.snapshot(originals.map((original) => original.path));
+    return originals.filter((original, i) => !sameFile(original, now[i]));
   }
 
   private async sourceSnapshots(): Promise<FileSnapshot[]> {
@@ -528,6 +617,10 @@ function contextOf(files: FileSnapshot[]): FileSnapshot[] {
     picked.push(file);
   }
   return picked.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function sameFile(a: FileSnapshot, b: FileSnapshot | undefined): boolean {
+  return !!b && a.exists === b.exists && (!a.exists || a.content === b.content);
 }
 
 function errorText(err: unknown): string {

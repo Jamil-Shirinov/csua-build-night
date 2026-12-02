@@ -5,6 +5,8 @@ import type { CheckDefinition, CheckStatus, FileChange, FileSnapshot, PlannedFun
 
 export type ApplyFileOutcome = { path: string; applied: boolean; saved: boolean; appliedHash?: string; error?: string };
 
+export type RestoreFileOutcome = { path: string; restored: boolean; error?: string };
+
 export type CheckRun = { exitCode?: number; output: string; status: CheckStatus };
 
 export interface WorkspacePort {
@@ -12,16 +14,21 @@ export interface WorkspacePort {
   listSourceFiles(): Promise<string[]>;
   /** Current content of each path, preferring open editor buffers to disk. Missing files have exists: false. */
   snapshot(paths: string[]): Promise<FileSnapshot[]>;
-  /** Paths among these that have unsaved editor changes. */
+  /** Paths among these with unsaved changes the user made; accepted proposals kept in the editor do not count. */
   dirtyPaths(paths: string[]): Promise<string[]>;
-  /** Places a proposal preview in the editor without saving it. */
+  /** Places a proposal's code in the editor without saving it. */
   previewFunction(proposal: PlannedFunction): Promise<void>;
-  /** Saves the currently displayed proposal preview. */
-  saveFunctionPreview(functionId: string): Promise<void>;
-  /** Removes a proposal preview without saving it. */
+  /** Keeps an accepted proposal's code in the editor, unsaved, until the plan is implemented. Never saves it. */
+  acceptFunctionPreview(functionId: string): Promise<void>;
+  /** Removes a proposal preview from the editor, putting back what was there before. */
   discardFunctionPreview(functionId: string): Promise<void>;
   /** Writes the full contents and saves only the touched files. Never throws; reports per-file outcomes. */
   apply(files: FileChange[]): Promise<ApplyFileOutcome[]>;
+  /**
+   * Puts each file back to the given snapshot and saves it; a snapshot with exists: false means the file is deleted.
+   * Never throws; reports per-file outcomes.
+   */
+  restore(files: FileSnapshot[]): Promise<RestoreFileOutcome[]>;
   checkDefinitions(): CheckDefinition[];
   runCheck(check: CheckDefinition, signal: AbortSignal): Promise<CheckRun>;
 }

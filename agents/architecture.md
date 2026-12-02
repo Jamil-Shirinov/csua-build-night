@@ -16,7 +16,7 @@ VS Code extension host: authoritative session state
 
 The extension owns the planning loop, user decisions, file application, the function graph, source navigation, and check results. The agent supplies proposals, reworked plans, generated code, and descriptions of existing functions.
 
-The developer's checkpoints are the function proposals. Each one is explained before code exists, and nothing is written until every function is accepted. Code generation is then one run over the accepted plan, validated and applied by the extension. The agent never writes to the workspace itself; remove mutation and command execution from its tools through actual tool controls, not only prompts. See [Droid integration](integrations/factory-droid.md).
+The developer's checkpoints are the function proposals. Each one is explained and previewed in the editor; an accepted function's code stays in its file's editor as an unsaved change, and a rejected one is taken back out. Nothing is saved to disk until every function is accepted. Because the editor then holds the accepted code, "before" for diffs and new/changed marking is the code as it was when the feature started. Code generation is then one run over the accepted plan, validated and applied by the extension. The agent never writes to the workspace itself; remove mutation and command execution from its tools through actual tool controls, not only prompts. See [Droid integration](integrations/factory-droid.md).
 
 ## Workflow state
 
